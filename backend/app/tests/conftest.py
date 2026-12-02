@@ -1,7 +1,8 @@
 import os
 
 # Must be set before the app is imported.
-os.environ["DATABASE_URL"] = "sqlite://"
+TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", "sqlite://")  # set to a Postgres URL to test against it
+os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["SECRET_KEY"] = "test-secret-key-test-secret-key-1234"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
@@ -17,7 +18,8 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture()
 def db_session():
-    engine = build_engine("sqlite://")
+    engine = build_engine(TEST_DB_URL)
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     session = Session()
@@ -25,6 +27,7 @@ def db_session():
         yield session
     finally:
         session.close()
+        Base.metadata.drop_all(engine)
         engine.dispose()
 
 

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useRealtimeStatus } from "../context/RealtimeContext";
 
 export default function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const live = useRealtimeStatus();
 
   const onLogout = async () => {
     await logout();
@@ -22,6 +24,9 @@ export default function AppLayout() {
         </button>
         <div className="brand">ARTH <span>PM</span></div>
         <div className="spacer" />
+        <span className={`live live-${live}`} title="Live updates">
+          <i /> {live === "live" ? "Live" : live === "connecting" ? "Connecting…" : "Offline"}
+        </span>
         <div className="user-chip" title={user.email}>
           <span className="avatar">{user.name[0].toUpperCase()}</span>
           <span className="user-name">{user.name}</span>

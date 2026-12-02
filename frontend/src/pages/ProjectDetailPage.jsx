@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import ActivityTimeline from "../components/ActivityTimeline";
 import { ProjectForm, TaskForm } from "../components/Forms";
+import KanbanBoard from "../components/KanbanBoard";
 import TaskBrowser from "../components/TaskBrowser";
 import { Alert, ErrorState, Modal, Spinner } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { useRealtime } from "../context/RealtimeContext";
 import { useToast } from "../context/ToastContext";
 import { useAsync } from "../hooks/useAsync";
 import { parseError, projectApi } from "../services/api";
@@ -84,10 +87,37 @@ export default function ProjectDetailPage() {
   const toast = useToast();
   const project = useAsync(() => projectApi.get(id), [id]);
   const members = useAsync(() => projectApi.members(id), [id]);
+  const { user } = useAuth();
   const [modal, setModal] = useState(null); // "edit" | "task"
   const [tasksKey, setTasksKey] = useState(0);
+  const [view, setViewState] = useState(() => localStorage.getItem("arth_task_view") || "list");
+  const setView = (v) => {
+    setViewState(v);
+    localStorage.setItem("arth_task_view", v);
+  };
 
-  if (project.loading) return <Spinner label="Loading project…" />;
+  // Live updates: coalesce bursts of events into a single refresh.
+  const timer = useRef();
+  useRealtime((e) => {
+    if (e.type !== "resync" && String(e.project_id) !== String(id)) return;
+    if (e.action === "project.deleted") {
+      toast("This project was deleted", "error");
+      return navigate("/projects");
+    }
+    if (e.action === "member.removed" && e.entity_id === user.id) {
+      toast("You were removed from this project", "error");
+      return navigate("/projects");
+    }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      setTasksKey((k) => k + 1); // task list / board / activity
+      project.reload();
+      members.reload();
+    }, 250);
+  });
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  if (project.loading && !project.data) return <Spinner label="Loading project…" />;
   if (project.error) return <ErrorState error={project.error} onRetry={project.reload} />;
   const p = project.data;
   const perms = p.permissions;
@@ -134,18 +164,31 @@ export default function ProjectDetailPage() {
 
       <div className="two-col">
         <section className="panel">
-          <h2>Tasks</h2>
-          <TaskBrowser
-            projectId={p.id}
-            refreshKey={tasksKey}
-            emptyAction={perms.can_create_task && <button className="btn btn-primary" onClick={() => setModal("task")}>Create the first task</button>}
-          />
+          <div className="section-head tight">
+            <h2>Tasks</h2>
+            <div className="seg" role="group" aria-label="Task view">
+              <button className={view === "list" ? "on" : ""} onClick={() => setView("list")}>List</button>
+              <button className={view === "board" ? "on" : ""} onClick={() => setView("board")}>Board</button>
+            </div>
+          </div>
+          {view === "board" ? (
+            <KanbanBoard projectId={p.id} refreshKey={tasksKey} />
+          ) : (
+            <TaskBrowser
+              projectId={p.id}
+              refreshKey={tasksKey}
+              emptyAction={perms.can_create_task && <button className="btn btn-primary" onClick={() => setModal("task")}>Create the first task</button>}
+            />
+          )}
         </section>
-        {members.loading ? <Spinner label="Loading members…" /> : members.error ? (
-          <ErrorState error={members.error} onRetry={members.reload} />
-        ) : (
-          <Members project={p} members={members.data} reload={() => { members.reload(); project.reload(); setTasksKey((k) => k + 1); }} />
-        )}
+        <div className="side-stack">
+          {members.loading && !members.data ? <Spinner label="Loading members…" /> : members.error ? (
+            <ErrorState error={members.error} onRetry={members.reload} />
+          ) : (
+            <Members project={p} members={members.data} reload={() => { members.reload(); project.reload(); setTasksKey((k) => k + 1); }} />
+          )}
+          <ActivityTimeline projectId={p.id} refreshKey={tasksKey} />
+        </div>
       </div>
 
       {modal === "edit" && (

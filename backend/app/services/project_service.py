@@ -81,6 +81,7 @@ def create_project(db: Session, user: User, data: ProjectCreate) -> ProjectOut:
         f"{user.name} created the project \"{project.name}\"", project_id=project.id,
     )
     db.commit()
+    manager.subscribe_user(project.id, user.id)  # creator's already-open sockets join the new room
     activity_service.after_commit(project, ev)
     logger.info("Project created id=%s owner=%s", project.id, user.id)
     return to_out(project, (1, 0, 0), user)

@@ -2,7 +2,7 @@
   "info": {
     "name": "ARTH Project Management API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Run folders top-to-bottom: Register, Login (saves token), then Projects and Tasks (save ids)."
+    "description": "Run folders top-to-bottom: Register, Login (saves access + refresh tokens), then Projects and Tasks (save ids). WebSocket: connect to ws://localhost:8000/api/ws?token={{token}} (Postman WebSocket request)."
   },
   "variable": [
     {
@@ -23,6 +23,10 @@
     },
     {
       "key": "memberUserId",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
       "value": ""
     }
   ],
@@ -110,7 +114,51 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const j = pm.response.json(); pm.collectionVariables.set('token', j.data.access_token);",
+                  "const j = pm.response.json(); pm.collectionVariables.set('token', j.data.access_token); pm.collectionVariables.set('refreshToken', j.data.refresh_token);",
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh token (rotates)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json(); pm.collectionVariables.set('token', j.data.access_token); pm.collectionVariables.set('refreshToken', j.data.refresh_token);",
                   "pm.test('status is 200', () => pm.response.to.have.status(200));"
                 ]
               }
@@ -160,7 +208,12 @@
           "name": "Logout",
           "request": {
             "method": "POST",
-            "header": [],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": {
               "raw": "{{baseUrl}}/api/auth/logout",
               "host": [
@@ -181,6 +234,15 @@
                   "type": "string"
                 }
               ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "event": [
@@ -407,6 +469,56 @@
                   "key": "token",
                   "value": "{{token}}",
                   "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Activity timeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/projects/{{projectId}}/activity?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "projects",
+                "{{projectId}}",
+                "activity"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
                 }
               ]
             }

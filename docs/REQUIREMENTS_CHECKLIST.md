@@ -60,7 +60,10 @@ Status: **Pending** · **In Progress** · **Completed**
 | Task details | Completed | `pages/TaskDetailPage.jsx` |
 | Forms and validation | Completed | `components/Forms.jsx`, `utils/validators.js` |
 | Loading and error states | Completed | `components/ui.jsx` (spinner, empty, error, toasts) |
-| Drag-and-drop status (bonus) | Pending | not attempted; dropdown used |
+| Status change via dropdown | Completed | task page + each board card |
+| Drag-and-drop status (bonus) | Completed | Kanban board, `components/KanbanBoard.jsx` |
+| Live updates + "Live" indicator | Completed | `context/RealtimeContext.jsx` |
+| Activity timeline panel | Completed | `components/ActivityTimeline.jsx` |
 
 ## Engineering
 | Requirement | Status | Where |
@@ -71,8 +74,24 @@ Status: **Pending** · **In Progress** · **Completed**
 | Logging | Completed | `core/logging.py`, request + policy-denial logs |
 | Docker | Completed | `backend/Dockerfile`, `frontend/Dockerfile` |
 | Docker Compose | Completed | `docker-compose.yml` (db, backend, frontend) |
-| Tests | Completed | 84 backend (31 unit, 50 API, 3 integration) + 3 frontend (vitest) |
+| Tests | Completed | 132 backend (37 unit, 91 API, 4 integration) + 9 frontend (vitest) |
 | Postman collection | Completed | `docs/ARTH.postman_collection.json` |
 | CI/CD (bonus) | Completed | `.github/workflows/ci.yml` |
 | README | Completed | `README.md` |
 | GitHub repository | **Pending** | Git history is ready locally; you still need to create the GitHub repo and push |
+
+## Bonus features (assignment's bonus list)
+| Bonus | Status | Where |
+|---|---|---|
+| Configurable PBAC engine | Completed | `authorization/policies.json` + `policy_engine.py` |
+| GitHub Actions CI/CD | Completed | `.github/workflows/ci.yml` |
+| Integration tests | Completed | `tests/test_integration.py`, `tests/test_redis_real.py` |
+| Drag-and-drop status updates | Completed | `frontend/src/components/KanbanBoard.jsx` |
+| Refresh tokens (rotation, reuse detection, revocation) | Completed | `services/auth_service.py`, `POST /api/auth/refresh` |
+| Activity timeline | Completed | `GET /api/projects/{id}/activity`, `services/activity_service.py` |
+| Audit logging | Completed | `activity_events` (account + project events) |
+| Email notifications | Completed | `services/notification_service.py` (added to project, task assigned, deadline approaching) |
+| Background jobs | Completed | `core/background.py`, `core/scheduler.py` |
+| Redis caching | Completed | `core/cache.py` (dashboard stats, invalidation, fallback) |
+| WebSockets for live task updates | Completed | `routers/ws.py`, `core/realtime.py` |
+| File attachments | **Not done** | the only bonus item not implemented |

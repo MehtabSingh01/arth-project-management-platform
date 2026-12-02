@@ -29,13 +29,13 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const data = await authApi.login({ email, password });
-    tokenStore.set(data.access_token);
+    tokenStore.set(data.access_token, data.refresh_token);
     setUser(data.user);
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await authApi.logout(); // revoke server-side
+      await authApi.logout(tokenStore.getRefresh()); // revoke access + refresh tokens server-side
     } catch {
       /* token may already be invalid - still log out locally */
     }

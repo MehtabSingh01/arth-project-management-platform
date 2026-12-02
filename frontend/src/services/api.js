@@ -1,15 +1,24 @@
 import axios from "axios";
 
 const TOKEN_KEY = "arth_token";
+const REFRESH_KEY = "arth_refresh_token";
 
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  getRefresh: () => localStorage.getItem(REFRESH_KEY),
+  set: (access, refresh) => {
+    localStorage.setItem(TOKEN_KEY, access);
+    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+  },
+  clear: () => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+  },
 };
 
 // VITE_API_BASE_URL is the API root, e.g. "/api" or "http://localhost:8000/api".
 const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+export const API_BASE = base;
 export const http = axios.create({ baseURL: base, timeout: 15000 });
 
 http.interceptors.request.use((config) => {
@@ -18,12 +27,43 @@ http.interceptors.request.use((config) => {
   return config;
 });
 
-// Expired / revoked token on a protected call -> tell the app to log out.
+// One refresh at a time: concurrent 401s all wait for the same request.
+let refreshing = null;
+function refreshTokens() {
+  if (!refreshing) {
+    // plain axios (not `http`) so this call can't recurse through the interceptor
+    refreshing = axios
+      .post(`${base}/auth/refresh`, { refresh_token: tokenStore.getRefresh() })
+      .then((r) => {
+        const d = r.data.data;
+        tokenStore.set(d.access_token, d.refresh_token);
+        return d.access_token;
+      })
+      .finally(() => {
+        refreshing = null;
+      });
+  }
+  return refreshing;
+}
+
+const isAuthCall = (url) => /\/auth\/(login|register|refresh)/.test(url || "");
+
+// Expired access token -> silently refresh and retry once. If that fails, end the session.
 http.interceptors.response.use(
   (r) => r,
-  (error) => {
-    const url = error.config?.url || "";
-    if (error.response?.status === 401 && !url.includes("/auth/login")) {
+  async (error) => {
+    const { config, response } = error;
+    if (response?.status === 401 && config && !isAuthCall(config.url)) {
+      if (!config._retried && tokenStore.getRefresh()) {
+        config._retried = true;
+        try {
+          const access = await refreshTokens();
+          config.headers.Authorization = `Bearer ${access}`;
+          return http(config);
+        } catch {
+          /* refresh failed - fall through to logout */
+        }
+      }
       window.dispatchEvent(new Event("auth:expired"));
     }
     return Promise.reject(error);
@@ -51,7 +91,7 @@ const unwrap = (p) => p.then((r) => r.data.data);
 export const authApi = {
   register: (b) => unwrap(http.post("/auth/register", b)),
   login: (b) => unwrap(http.post("/auth/login", b)),
-  logout: () => unwrap(http.post("/auth/logout")),
+  logout: (refresh_token) => unwrap(http.post("/auth/logout", { refresh_token })),
   me: () => unwrap(http.get("/auth/me")),
 };
 
@@ -65,6 +105,7 @@ export const projectApi = {
   addMember: (id, b) => unwrap(http.post(`/projects/${id}/members`, b)),
   removeMember: (id, uid) => unwrap(http.delete(`/projects/${id}/members/${uid}`)),
   createTask: (id, b) => unwrap(http.post(`/projects/${id}/tasks`, b)),
+  activity: (id, params) => unwrap(http.get(`/projects/${id}/activity`, { params })),
 };
 
 export const taskApi = {

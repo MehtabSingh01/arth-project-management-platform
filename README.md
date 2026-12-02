@@ -2,7 +2,9 @@
 
 A lightweight, Jira/Trello-inspired project management app: users register, create projects, add members, and manage tasks. All access decisions go through one **centralized, configurable Policy-Based Access Control (PBAC)** layer — there is no RBAC.
 
-**Stack:** FastAPI · SQLAlchemy 2 · Alembic · PostgreSQL · React 18 (Vite) · Docker Compose · GitHub Actions
+**Stack:** FastAPI · SQLAlchemy 2 · Alembic · PostgreSQL · Redis · WebSockets · React 18 (Vite) · Docker Compose · GitHub Actions
+
+**Includes the assignment's bonus items:** configurable PBAC, refresh tokens, activity timeline, audit log, email notifications, Redis caching, background jobs, WebSocket live updates, drag-and-drop Kanban board, integration tests and CI/CD (file attachments is the one item not built) — see [Bonus features](#bonus-features).
 
 ---
 
@@ -16,6 +18,7 @@ docker compose up --build
 |---|---|
 | Web app | http://localhost:3000 |
 | API + Swagger UI | http://localhost:8000/docs (ReDoc: `/redoc`) |
+| Mail catcher (Mailpit) | http://localhost:8025 — every notification email lands here |
 
 Migrations run automatically when the backend container starts. Optional demo data:
 
@@ -45,20 +48,22 @@ npm run dev                     # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                       # all 84 tests, SQLite in-memory
-python -m pytest -q -m unit               # 31 unit tests  - pure logic, no DB/HTTP
-python -m pytest -q -m api                # 50 API tests   - one endpoint at a time via the FastAPI test client
-python -m pytest -q -m integration        # 3 integration  - full workflow, token lifecycle, real Alembic migrations
+python -m pytest -q                       # 131 tests (+1 real-Redis test, see below), SQLite in-memory
+python -m pytest -q -m unit               # 37 unit tests  - pure logic, no DB/HTTP
+python -m pytest -q -m api                # 91 API tests   - endpoints through the FastAPI test client (incl. WebSockets)
+python -m pytest -q -m integration        # integration    - full workflow, token lifecycle, real Alembic migrations, real Redis
 TEST_DATABASE_URL=postgresql+psycopg2://user:pw@localhost/arth_test python -m pytest -q   # same suite on PostgreSQL
-cd ../frontend && npm test                # validator unit tests (vitest)
+REDIS_TEST_URL=redis://localhost:6379/15 python -m pytest -q -m integration              # adds the real-Redis test
+cd ../frontend && npm test                # 9 frontend unit tests (validators, board logic, WebSocket URL/backoff)
 ```
 
-* **Unit** (`test_unit.py`): password hashing, JWT tamper/expiry handling, every policy predicate, the full PBAC allow/deny matrix, schema validation.
-* **API** (`test_auth.py`, `test_projects_tasks.py`, `test_pbac.py`): status codes, validation, response envelope, search/filter/pagination, data-leak checks, dashboard statistics.
-* **Integration** (`test_integration.py`): register → invite → assign → progress → complete → remove member → delete, plus migrations applied/checked/reverted on a real database.
-* **Manual API testing:** import `docs/ARTH.postman_collection.json` into Postman (set `baseUrl`, run Register → Login, the token and ids are saved automatically), or use Swagger at `/docs`.
+* **Unit** (`test_unit.py`): hashing, JWT tampering, refresh-token hashing, every policy predicate, the full PBAC allow/deny matrix, schema validation, email/cache/background fallbacks.
+* **API** (`test_auth`, `test_projects_tasks`, `test_pbac`, `test_refresh_tokens`, `test_activity`, `test_notifications`, `test_cache`, `test_websocket`): status codes, validation, envelope, search/filter/pagination, data-leak checks, token rotation and reuse detection, timeline, emails, cache invalidation, authenticated live WebSocket delivery.
+* **Integration** (`test_integration.py`, `test_redis_real.py`): register → invite → assign → progress → complete → remove member → delete; migrations applied/checked/reverted; cache against a real Redis.
+* Also exercised end-to-end against real PostgreSQL, Redis, an SMTP server and WebSocket clients, and the UI in headless Chrome (drag-and-drop, live updates between two users, silent token refresh).
+* **Manual API testing:** import `docs/ARTH.postman_collection.json` into Postman (set `baseUrl`, run Register → Login; tokens and ids are saved automatically), or use Swagger at `/docs`.
 
-CI runs the suite against both SQLite and PostgreSQL, checks migrations match the models (`alembic check`), builds the frontend and the Docker images.
+CI runs the suite against both SQLite and PostgreSQL (plus a Redis service), checks migrations match the models (`alembic check`), builds the frontend and the Docker images.
 
 ---
 
@@ -67,16 +72,20 @@ CI runs the suite against both SQLite and PostgreSQL, checks migrations match th
 ```
 React SPA ──HTTP/JSON──▶ routers ──▶ services ──▶ SQLAlchemy models ──▶ PostgreSQL
  (axios)                    │            │
-                            │            └──────▶ authorization.authorize(user, action, resource)
-                            └─ auth dependency (JWT)         ▲
-                                                             └─ policies.json + predicates
+   ▲                        │            ├──────▶ authorization.authorize(user, action, resource)
+   │ WebSocket              │            │              ▲ policies.json + predicates
+   │ (live events)          └─ JWT auth  └─ after commit ─┬▶ activity_events (timeline/audit)
+   └──────────────── realtime manager ◀─────────────────┼▶ Redis (dashboard cache, invalidated)
+                                                         └▶ background jobs ─▶ SMTP / Mailpit
+                                        scheduler (asyncio) ─▶ deadline reminders
 ```
 
 ```
 backend/app/
-├── core/           config (env), security (bcrypt, JWT), exceptions (central handlers), logging
+├── core/           config (env), security (bcrypt, JWT, refresh tokens), exceptions, logging,
+│                   cache (Redis), email, background (job runner), scheduler, realtime (WebSockets)
 ├── database/       engine/session, declarative base
-├── models/         User, Project, ProjectMember, Task, RevokedToken
+├── models/         User, Project, ProjectMember, Task, RevokedToken, RefreshToken, ActivityEvent
 ├── schemas/        Pydantic request/response models (validation)
 ├── routers/        thin HTTP layer — parse input, call a service, wrap the response
 ├── services/       business logic (no HTTP, no inline permission checks)
@@ -95,6 +104,9 @@ users N──M projects via project_members (unique project_id+user_id, CASCADE)
 projects 1──N tasks (CASCADE)
 users 1──N tasks.created_by (RESTRICT) · users 1──N tasks.assignee_id (SET NULL)
 revoked_tokens (jti, expires_at)         — server-side logout denylist
+refresh_tokens (user_id CASCADE, token_hash, family_id, expires_at, revoked_at)
+activity_events (project_id CASCADE|NULL, actor_id SET NULL, action, entity, message, details JSON)
+tasks.reminder_sent_at                    — makes deadline reminders idempotent
 ```
 
 * `status` / `priority` are strings guarded by `CHECK` constraints (avoids Postgres enum-migration pain).
@@ -133,6 +145,27 @@ Notes:
 
 ---
 
+## Bonus features
+
+Nearly every optional item from the assignment is implemented (file attachments is the exception). Mandatory authorization is untouched: all new endpoints reuse the same `authorize()` policies.
+
+| Bonus | How it works |
+|---|---|
+| **Configurable PBAC** | Rules live in `policies.json`; see above. |
+| **Refresh tokens** | Login returns a short-lived access token (30 min) and an opaque refresh token (7 days). Only the SHA-256 hash is stored. `POST /api/auth/refresh` **rotates** it: the old token is revoked and a new one issued in the same *family*. Presenting an already-used token signals theft, so the **whole family is revoked** and the user must log in again. Logout revokes the access token (jti denylist) and the refresh family. The SPA refreshes silently on a `401` (one shared in-flight request) and retries the call. |
+| **Activity timeline** | `GET /api/projects/{id}/activity` (members only, newest first, paginated), shown beside the task list. Recorded: project created/updated, member added/removed, task created/assigned/unassigned/status changed/updated/deleted. Events are written in the **same transaction** as the change. No-op saves create no events. |
+| **Audit logging** | The same append-only `activity_events` table also records account events (`user.registered`, `user.login`, `user.logout`) with the actor and a timestamp. Policy *denials* are written to the application log, not the table. |
+| **Email notifications** | Sent when you are **added to a project**, when a task is **assigned to you** (create or reassign; never for self-assignment) and when a task's **deadline is approaching** (due within 24 h, not completed, assigned). Delivery is by SMTP; docker compose runs **Mailpit**, so open http://localhost:8025 to read them. `EMAIL_BACKEND=console` just logs them. |
+| **Background jobs** | Emails are sent off the request path on a small thread pool, so a slow or failing mail server never delays or fails an API call. A scheduler (asyncio task started at app startup) scans for approaching deadlines every 15 min. Each task is **claimed with an atomic `UPDATE … WHERE reminder_sent_at IS NULL`**, so reminders are never duplicated, even with overlapping runs or several instances; changing a due date re-arms the reminder. |
+| **Redis caching** | Dashboard statistics are cached per user (`dashboard:stats:{user_id}`, 60 s TTL). Any change in a project invalidates the cache of **every member** (including a just-removed one). If `REDIS_URL` is empty or Redis is down the app transparently falls back to the database. |
+| **WebSockets** | `ws://host/api/ws?token=<access token>`. Authenticated with the same JWT (revoked tokens are rejected), subscribed only to projects the user belongs to; explicit `subscribe` requests go through the `project.view` policy. New members join live, **removed members are cut off immediately**, deleted projects are announced. The UI refreshes the project page, board, timeline, task page and dashboard in place, shows a "Live" indicator and a toast for other people's changes, and reconnects with backoff (then re-syncs). |
+| **Drag-and-drop** | Project page → **Board** view: drag cards between *Todo / In Progress / Completed*. The move is optimistic and then confirmed by the API; if the backend refuses (not creator/assignee, or completion rules) the card snaps back and the reason is shown. Cards you cannot update are not draggable; every card also has a status dropdown for keyboard and touch users. |
+| **Integration tests, CI/CD** | See Tests and `.github/workflows/ci.yml`. |
+
+**Limits worth knowing:** WebSocket connections live in one process (the Docker image runs one worker); scaling out needs Redis pub/sub fan-out. The background runner is in-process (no retries or persistence across restarts) — Celery/RQ/arq are the next step and the call sites would not change. The board loads up to 100 tasks per project.
+
+---
+
 ## API documentation
 
 Interactive docs at `/docs`; a static export is committed at [`docs/openapi.json`](docs/openapi.json) (import into Postman via *Import → File*).
@@ -141,13 +174,16 @@ Every response uses one envelope: `{ "success": true, "message": "...", "data": 
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| POST | `/api/auth/register` · `/login` · `/logout` | Register, log in (returns JWT), log out (revokes JWT) |
+| POST | `/api/auth/register` · `/login` · `/logout` | Register, log in (returns access + refresh token), log out (revokes both) |
+| POST | `/api/auth/refresh` | Exchange a refresh token for a new pair (rotation + reuse detection) |
 | GET | `/api/auth/me` | Current user |
 | GET/POST | `/api/projects` | List my projects / create (creator becomes owner + member) |
 | GET/PUT/DELETE | `/api/projects/{id}` | View / update / delete |
 | GET/POST | `/api/projects/{id}/members` | List / add (by `user_id` or `email`) |
 | DELETE | `/api/projects/{id}/members/{user_id}` | Remove member |
 | GET/POST | `/api/projects/{id}/tasks` | List (filterable) / create task |
+| GET | `/api/projects/{id}/activity` | Project activity timeline (members only, paginated) |
+| WS | `/api/ws?token=<access_token>` | Live events for the caller's projects (see Bonus features) |
 | GET | `/api/tasks` | Search all my tasks: `search`, `status`, `priority`, `project_id`, `assigned_to_me`, `page`, `limit` |
 | GET/PUT/PATCH/DELETE | `/api/tasks/{id}` | View / replace / partial update / delete |
 | GET | `/api/dashboard/stats` | Dashboard statistics |
@@ -167,7 +203,14 @@ Backend (`backend/.env.example`):
 | `DATABASE_URL` | SQLAlchemy URL | `sqlite:///./dev.db` |
 | `SECRET_KEY` | JWT signing key (**required & non-default when `ENVIRONMENT=production`**) | dev placeholder |
 | `JWT_ALGORITHM` | | `HS256` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | token lifetime | `60` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | access-token lifetime | `30` |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | refresh-token lifetime | `7` |
+| `REDIS_URL` | enables the dashboard cache (empty = off) | empty |
+| `DASHBOARD_CACHE_TTL_SECONDS` | cache safety-net TTL | `60` |
+| `EMAIL_BACKEND` | `console` / `smtp` / `memory` | `console` |
+| `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | SMTP delivery | localhost:1025 |
+| `APP_URL` | base URL used in email links | `http://localhost:3000` |
+| `ENABLE_SCHEDULER`, `REMINDER_INTERVAL_SECONDS`, `REMINDER_WINDOW_HOURS` | deadline-reminder job | `true`, `900`, `24` |
 | `ENVIRONMENT` | `development` / `production` | `development` |
 | `CORS_ALLOWED_ORIGINS` | comma-separated | localhost:5173,3000 |
 | `LOG_LEVEL`, `BCRYPT_ROUNDS`, `POLICY_FILE` | logging, hash cost, custom policy file | `INFO`, `12`, built-in |
@@ -190,13 +233,14 @@ Frontend (`frontend/.env.example`): `VITE_API_BASE_URL` (default `/api`; public 
 
 ## Trade-offs
 
-* **Logout:** JWTs are stateless, so logout stores the token's `jti` in `revoked_tokens` and rejects it afterwards (rows are purged once expired). Cost: one extra indexed lookup per request; benefit: logout really invalidates the token. No refresh tokens (short 60-min lifetime instead).
-* **Token storage:** the SPA keeps the JWT in `localStorage` for simplicity — readable by any XSS. An HttpOnly, Secure, SameSite cookie (+ CSRF protection) is stronger and is the first thing to change for production; React's default escaping and no `dangerouslySetInnerHTML` reduce the XSS surface meanwhile.
+* **Logout:** JWTs are stateless, so logout stores the access token's `jti` in `revoked_tokens` and revokes the refresh-token family. Cost: one extra indexed lookup per request; benefit: logout really invalidates the session. Short access tokens (30 min) + rotating refresh tokens keep the revocation table small.
+* **Token storage:** the SPA keeps the access **and refresh** tokens in `localStorage` for simplicity — readable by any XSS. An HttpOnly, Secure, SameSite cookie (+ CSRF protection) is stronger and is the first thing to change for production; React's default escaping and no `dangerouslySetInnerHTML` reduce the XSS surface meanwhile.
 * **JSON policies vs. a full engine (OPA/Cedar):** a small, validated condition language keeps the rules readable and testable without a new service; it does not support arbitrary expressions or relationship traversal.
 * **Integer IDs** over UUIDs: simpler and index-friendly; they are enumerable, which is why every access is policy-checked.
-* **Plain CSS** instead of Tailwind to keep the build lean; **status dropdown** instead of drag-and-drop (bonus not attempted).
-* **Not implemented (bonus):** refresh tokens, e-mail, WebSockets, audit timeline, Redis. Requests are logged and policy denials are logged, but there is no persistent audit table.
+* **Plain CSS** instead of Tailwind to keep the build lean; drag-and-drop uses the native HTML5 API (no library), which is why cards also have a dropdown for touch devices.
+* **WebSocket token in the query string:** browsers cannot send headers on a WebSocket. The token is short-lived and the app does not log it, but proxies may log URLs; a one-time ticket endpoint is the hardening step. Tokens are validated at connect time only.
+* **Not implemented:** file attachments (the one bonus item not built), a persistent record of policy denials, and e-mail digests/unsubscribe.
 
 ## Git history
 
-Commits follow the progression: initialize project → models & migration → authentication → centralized PBAC + project/task APIs + tests → React client → Docker/CI → docs.
+Commits follow the progression: initialize project → models & migration → authentication → centralized PBAC + project/task APIs + tests → React client → Docker/CI → docs → tests + Postman → bonus features (refresh tokens, timeline/audit, email, jobs, Redis, WebSockets, Kanban).

@@ -110,3 +110,16 @@ def test_unknown_messages_get_an_error_not_a_crash(client, api, proj):
         bob.send_json({"hello": "world"})
         assert bob.receive_json()["type"] == "error"
         assert drain_until_pong(bob) == []
+
+
+def test_creator_connected_before_creating_project_gets_live_updates(client, api):
+    """Regression: sockets opened before a project existed must join its room on creation."""
+    with connect(client, api, "owner") as owner:
+        assert owner.receive_json() == {"type": "ready", "projects": []}
+        pid = client.post("/api/projects", json={"name": "Fresh"}, headers=api.h("owner")).json()["data"]["id"]
+        assert owner.receive_json()["action"] == "project.created"
+        api.user("bob")
+        client.post(f"/api/projects/{pid}/members", json={"user_id": api.uid("bob")}, headers=api.h("owner"))
+        assert owner.receive_json()["action"] == "member.added"
+        client.post(f"/api/projects/{pid}/tasks", json={"title": "mine"}, headers=api.h("bob"))
+        assert owner.receive_json()["action"] == "task.created"

@@ -3,19 +3,21 @@ import ProjectCard from "../components/ProjectCard";
 import TaskList from "../components/TaskList";
 import { EmptyState, ErrorState, Spinner, StatCard } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
+import { useRealtimeTick } from "../context/RealtimeContext";
 import { useAsync } from "../hooks/useAsync";
 import { dashboardApi } from "../services/api";
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const { data, loading, error, reload } = useAsync(dashboardApi.stats, []);
+  const tick = useRealtimeTick(() => true);
+  const { data, loading, error, reload } = useAsync(dashboardApi.stats, [tick]);
 
   return (
     <div>
       <h1>Welcome, {user.name.split(" ")[0]} 👋</h1>
       <p className="muted">Here's what's happening across your projects.</p>
 
-      {loading ? (
+      {loading && !data ? (
         <Spinner label="Loading dashboard…" />
       ) : error ? (
         <ErrorState error={error} onRetry={reload} />

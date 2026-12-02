@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { TaskForm } from "../components/Forms";
+import { useAuth } from "../context/AuthContext";
 import { Alert, ErrorState, Modal, PriorityBadge, Spinner, StatusBadge } from "../components/ui";
+import { useRealtime } from "../context/RealtimeContext";
 import { useToast } from "../context/ToastContext";
 import { useAsync } from "../hooks/useAsync";
 import { parseError, projectApi, taskApi } from "../services/api";
@@ -13,9 +15,17 @@ export default function TaskDetailPage() {
   const toast = useToast();
   const { data: task, loading, error, reload } = useAsync(() => taskApi.get(id), [id]);
   const [members, setMembers] = useState(null);
+  const { user } = useAuth();
   const [editing, setEditing] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // Keep this page live: reload when this task changes; leave if access/project disappears.
+  useRealtime((e) => {
+    if (e.type === "resync" || (e.entity_type === "task" && String(e.entity_id) === String(id))) reload();
+    else if (e.action === "project.deleted" && task && e.project_id === task.project_id) navigate("/projects");
+    else if (e.action === "member.removed" && e.entity_id === user.id && task && e.project_id === task.project_id) navigate("/projects");
+  });
 
   if (loading && !task) return <Spinner label="Loading task…" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;

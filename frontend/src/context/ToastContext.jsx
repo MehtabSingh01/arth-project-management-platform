@@ -7,8 +7,8 @@ export function ToastProvider({ children }) {
 
   const push = useCallback((message, type = "success") => {
     const id = Math.random().toString(36).slice(2);
-    setToasts((t) => [...t, { id, message, type }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+    setToasts((t) => [...t, { id, message, type }].slice(-3)); // keep the stack short
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), type === "error" ? 6000 : 4000);
   }, []);
 
   return (

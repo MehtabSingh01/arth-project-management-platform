@@ -147,3 +147,86 @@ def test_project_and_task_schema_rules():
         AddMember()
     assert TaskCreate(title=" ok ").title == "ok"
     assert TaskPatch(assignee_id=None).model_dump(exclude_unset=True) == {"assignee_id": None}
+
+
+# --- bonus-feature building blocks ---------------------------------------------------
+
+def test_refresh_tokens_are_random_and_hashed_deterministically():
+    from app.core.security import generate_refresh_token, hash_refresh_token
+
+    (raw1, h1), (raw2, h2) = generate_refresh_token(), generate_refresh_token()
+    assert raw1 != raw2 and h1 != h2 and len(h1) == 64
+    assert hash_refresh_token(raw1) == h1 != raw1
+
+
+def test_email_backends(caplog):
+    import logging
+
+    from app.core import email
+    from app.core.config import settings
+
+    email.outbox.clear()
+    email.send_email("a@b.co", "Hi", "body")  # memory backend in tests
+    assert email.outbox == [{"to": "a@b.co", "subject": "Hi", "body": "body"}]
+    object.__setattr__(settings, "EMAIL_BACKEND", "console")
+    try:
+        with caplog.at_level(logging.INFO, logger="app.email"):
+            email.send_email("a@b.co", "Logged", "body")
+        assert "Logged" in caplog.text and len(email.outbox) == 1
+    finally:
+        object.__setattr__(settings, "EMAIL_BACKEND", "memory")
+
+
+def test_smtp_failure_is_swallowed(monkeypatch):
+    import smtplib
+
+    from app.core import email
+    from app.core.config import settings
+
+    def boom(*a, **k):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(smtplib, "SMTP", boom)
+    object.__setattr__(settings, "EMAIL_BACKEND", "smtp")
+    try:
+        email.send_email("a@b.co", "x", "y")  # must not raise
+    finally:
+        object.__setattr__(settings, "EMAIL_BACKEND", "memory")
+
+
+def test_cache_is_a_noop_without_a_client_and_swallows_errors():
+    from app.core import cache
+
+    cache.set_client(None)
+    assert cache.get_json("k") is None
+    cache.set_json("k", {"a": 1}, 5)
+    cache.delete("k")
+
+    class Down:
+        def get(self, *a):
+            raise ConnectionError
+
+        setex = delete = get
+
+    cache.set_client(Down())
+    assert cache.get_json("k") is None
+    cache.set_json("k", 1, 5)
+    cache.invalidate_dashboards([1, 2])
+    cache.set_client(None)
+
+
+def test_background_runner_isolates_failures():
+    from app.core import background
+
+    ran = []
+    background.run(lambda: 1 / 0)  # logged, never raised
+    background.run(ran.append, "ok")
+    assert ran == ["ok"]
+
+
+def test_realtime_manager_without_loop_is_safe():
+    from app.core.realtime import ConnectionManager
+
+    m = ConnectionManager()
+    m.publish(1, {"x": 1})  # no event loop yet -> silently ignored
+    m.subscribe_user(1, 2), m.unsubscribe_user(1, 2), m.close_room(1)

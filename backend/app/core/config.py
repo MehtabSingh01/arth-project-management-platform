@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     LOG_LEVEL: str = "INFO"
+    BCRYPT_ROUNDS: int = 12
     POLICY_FILE: str = ""
 
     @field_validator("DATABASE_URL")

@@ -4,6 +4,7 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-secret-key-test-secret-key-1234"
 os.environ["ENVIRONMENT"] = "test"
+os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

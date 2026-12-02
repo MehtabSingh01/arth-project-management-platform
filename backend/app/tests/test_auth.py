@@ -2,6 +2,10 @@ import jwt
 
 from app.core.config import settings
 
+import pytest as _pytest
+
+pytestmark = _pytest.mark.api
+
 
 def reg(client, **over):
     body = {"name": "Alice", "email": "alice@example.com", "password": "Passw0rdX", **over}

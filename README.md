@@ -44,12 +44,21 @@ npm run dev                     # http://localhost:5173
 ## Tests
 
 ```bash
-cd backend && python -m pytest -q                      # SQLite, in-memory (fast)
-TEST_DATABASE_URL=postgresql+psycopg2://user:pw@localhost/arth_test python -m pytest -q   # PostgreSQL
-cd frontend && npm test                                # validator unit tests
+cd backend
+python -m pytest -q                       # all 84 tests, SQLite in-memory
+python -m pytest -q -m unit               # 31 unit tests  - pure logic, no DB/HTTP
+python -m pytest -q -m api                # 50 API tests   - one endpoint at a time via the FastAPI test client
+python -m pytest -q -m integration        # 3 integration  - full workflow, token lifecycle, real Alembic migrations
+TEST_DATABASE_URL=postgresql+psycopg2://user:pw@localhost/arth_test python -m pytest -q   # same suite on PostgreSQL
+cd ../frontend && npm test                # validator unit tests (vitest)
 ```
 
-50 backend tests cover auth, every PBAC policy (allow *and* deny), project/member/task APIs, search/filter/pagination, data-leak checks and dashboard statistics. CI runs the suite against both SQLite and PostgreSQL, checks that migrations match the models (`alembic check`), builds the frontend and the Docker images.
+* **Unit** (`test_unit.py`): password hashing, JWT tamper/expiry handling, every policy predicate, the full PBAC allow/deny matrix, schema validation.
+* **API** (`test_auth.py`, `test_projects_tasks.py`, `test_pbac.py`): status codes, validation, response envelope, search/filter/pagination, data-leak checks, dashboard statistics.
+* **Integration** (`test_integration.py`): register → invite → assign → progress → complete → remove member → delete, plus migrations applied/checked/reverted on a real database.
+* **Manual API testing:** import `docs/ARTH.postman_collection.json` into Postman (set `baseUrl`, run Register → Login, the token and ids are saved automatically), or use Swagger at `/docs`.
+
+CI runs the suite against both SQLite and PostgreSQL, checks migrations match the models (`alembic check`), builds the frontend and the Docker images.
 
 ---
 

@@ -71,7 +71,8 @@ Status: **Pending** · **In Progress** · **Completed**
 | Logging | Completed | `core/logging.py`, request + policy-denial logs |
 | Docker | Completed | `backend/Dockerfile`, `frontend/Dockerfile` |
 | Docker Compose | Completed | `docker-compose.yml` (db, backend, frontend) |
-| Tests | Completed | 50 backend (pytest) + 3 frontend (vitest) |
+| Tests | Completed | 84 backend (31 unit, 50 API, 3 integration) + 3 frontend (vitest) |
+| Postman collection | Completed | `docs/ARTH.postman_collection.json` |
 | CI/CD (bonus) | Completed | `.github/workflows/ci.yml` |
 | README | Completed | `README.md` |
 | GitHub repository | **Pending** | Git history is ready locally; you still need to create the GitHub repo and push |

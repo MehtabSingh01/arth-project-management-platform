@@ -4,6 +4,10 @@ Users: owner, member, assignee, outsider.
 """
 import pytest
 
+import pytest as _pytest
+
+pytestmark = _pytest.mark.api
+
 
 @pytest.fixture()
 def world(client, api):

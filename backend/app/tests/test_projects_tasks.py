@@ -1,3 +1,7 @@
+
+import pytest as _pytest
+
+pytestmark = _pytest.mark.api
 def mk_project(client, api, who="owner", name="Alpha"):
     r = client.post("/api/projects", json={"name": name, "description": "desc"}, headers=api.h(who))
     assert r.status_code == 201, r.text

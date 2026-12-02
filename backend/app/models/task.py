@@ -33,6 +33,8 @@ class Task(TimestampMixin, Base):
         String(20), default=TaskStatus.TODO.value, index=True, nullable=False
     )
     due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Set when the "deadline approaching" email was claimed; reset if the due date changes.
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project = relationship("Project", back_populates="tasks")
     creator = relationship("User", foreign_keys=[created_by])

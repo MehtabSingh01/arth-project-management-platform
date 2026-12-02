@@ -14,12 +14,35 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./dev.db"
     SECRET_KEY: str = "dev-only-insecure-secret-change-me-0123456789"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     ENVIRONMENT: str = "development"
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     LOG_LEVEL: str = "INFO"
     BCRYPT_ROUNDS: int = 12
     POLICY_FILE: str = ""
+
+    # refresh tokens
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # email: "console" (log only), "smtp", or "memory" (tests)
+    EMAIL_BACKEND: str = "console"
+    EMAIL_FROM: str = "ARTH PM <no-reply@arth-pm.local>"
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 1025
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_STARTTLS: bool = False
+    APP_URL: str = "http://localhost:3000"
+
+    # Redis cache (empty = caching disabled)
+    REDIS_URL: str = ""
+    DASHBOARD_CACHE_TTL_SECONDS: int = 60
+
+    # background jobs
+    BACKGROUND_SYNC: bool = False          # run jobs inline (tests)
+    ENABLE_SCHEDULER: bool = True          # deadline-reminder loop
+    REMINDER_INTERVAL_SECONDS: int = 900
+    REMINDER_WINDOW_HOURS: int = 24
 
     @field_validator("DATABASE_URL")
     @classmethod

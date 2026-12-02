@@ -1,12 +1,25 @@
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core import cache
+from app.core.config import settings
 from app.authorization.scopes import visible_project_ids
 from app.models import Project, Task, TaskStatus, User
 from app.services import project_service, task_service
 
 
 def get_stats(db: Session, user: User) -> dict:
+    key = cache.dashboard_key(user.id)
+    cached = cache.get_json(key)
+    if cached is not None:
+        return cached
+    stats = jsonable_encoder(_compute_stats(db, user))
+    cache.set_json(key, stats, settings.DASHBOARD_CACHE_TTL_SECONDS)
+    return stats
+
+
+def _compute_stats(db: Session, user: User) -> dict:
     """All figures are scoped to projects the user is a member of.
 
     Definitions (documented in the README):

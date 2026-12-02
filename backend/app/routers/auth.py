@@ -5,7 +5,7 @@ from app.database.connection import get_db
 from app.models import User
 from app.routers.deps import get_current_user, get_token
 from app.schemas.common import ApiResponse, ok
-from app.schemas.user import TokenOut, UserLogin, UserOut, UserRegister
+from app.schemas.user import LogoutRequest, RefreshRequest, TokenOut, UserLogin, UserOut, UserRegister
 from app.services import auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -19,20 +19,23 @@ def register(data: UserRegister, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=ApiResponse[TokenOut])
 def login(data: UserLogin, db: Session = Depends(get_db)):
-    user, token, expires = auth_service.login(db, data)
-    return ok(
-        TokenOut(access_token=token, expires_at=expires, user=UserOut.model_validate(user)),
-        "Login successful",
-    )
+    return ok(TokenOut.model_validate(auth_service.login(db, data)), "Login successful")
+
+
+@router.post("/refresh", response_model=ApiResponse[TokenOut])
+def refresh(data: RefreshRequest, db: Session = Depends(get_db)):
+    """Exchange a refresh token for a new access + refresh token (the old refresh token is revoked)."""
+    return ok(TokenOut.model_validate(auth_service.refresh(db, data.refresh_token)), "Token refreshed")
 
 
 @router.post("/logout", response_model=ApiResponse[None])
 def logout(
+    data: LogoutRequest | None = None,
     token: str = Depends(get_token),
-    _: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    auth_service.logout(db, token)
+    auth_service.logout(db, token, user, data.refresh_token if data else None)
     return ok(None, "Logged out")
 
 

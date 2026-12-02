@@ -1,4 +1,6 @@
 """Password hashing (bcrypt) and JWT helpers."""
+import hashlib
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -40,3 +42,13 @@ def decode_access_token(token: str) -> dict:
         algorithms=[settings.JWT_ALGORITHM],
         options={"require": ["sub", "exp", "iat", "jti"]},
     )
+
+
+def generate_refresh_token() -> tuple[str, str]:
+    """Return (raw_token, sha256_hash). Only the hash is persisted."""
+    raw = secrets.token_urlsafe(48)
+    return raw, hash_refresh_token(raw)
+
+
+def hash_refresh_token(raw: str) -> str:
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

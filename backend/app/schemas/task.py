@@ -1,9 +1,16 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import TaskPriority, TaskStatus
 from app.schemas.user import UserBrief
+
+
+def _utc(v: datetime | None) -> datetime | None:
+    """Store due dates as UTC; naive input is taken to be UTC."""
+    if v is None:
+        return v
+    return v.astimezone(timezone.utc) if v.tzinfo else v.replace(tzinfo=timezone.utc)
 
 
 def _clean_title(v: str) -> str:
@@ -21,6 +28,7 @@ class TaskCreate(BaseModel):
     due_date: datetime | None = None
 
     _t = field_validator("title")(_clean_title)
+    _d = field_validator("due_date")(_utc)
 
     @field_validator("description")
     @classmethod
@@ -55,6 +63,8 @@ class TaskPatch(BaseModel):
     @classmethod
     def _desc(cls, v):
         return v.strip() if v is not None else v
+
+    _d = field_validator("due_date")(_utc)
 
     @field_validator("priority", "status")
     @classmethod

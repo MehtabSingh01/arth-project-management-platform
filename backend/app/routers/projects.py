@@ -7,7 +7,9 @@ from app.routers.deps import get_current_user
 from app.schemas.common import ApiResponse, ok
 from app.schemas.project import AddMember, MemberOut, ProjectCreate, ProjectOut, ProjectUpdate
 from app.schemas.task import TaskCreate, TaskOut
-from app.services import project_service, task_service
+from app.authorization.policy_engine import authorize
+from app.schemas.activity import ActivityOut
+from app.services import activity_service, project_service, task_service
 
 router = APIRouter(prefix="/api/projects", tags=["Projects"])
 
@@ -90,3 +92,15 @@ def list_project_tasks(
             priority=priority, page=page, limit=limit,
         )
     )
+
+
+# --- activity timeline ----------------------------------------------------------------
+
+@router.get("/{project_id}/activity", response_model=ApiResponse[dict])
+def project_activity(
+    project_id: int, page: int = 1, limit: int = 20,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Project activity timeline (newest first). Members only (`project.view`)."""
+    authorize(user, "project.view", project_service.get_or_404(db, project_id))
+    return ok(activity_service.timeline(db, project_id, page, limit))

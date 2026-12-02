@@ -6,6 +6,10 @@ os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["SECRET_KEY"] = "test-secret-key-test-secret-key-1234"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["BCRYPT_ROUNDS"] = "4"  # fast hashing in tests
+os.environ["EMAIL_BACKEND"] = "memory"
+os.environ["BACKGROUND_SYNC"] = "true"  # run jobs inline so tests are deterministic
+os.environ["ENABLE_SCHEDULER"] = "false"
+os.environ["REDIS_URL"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -14,6 +18,18 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app.database.connection import build_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clean_state():
+    from app.core import cache, email
+    from app.core.realtime import manager
+
+    email.outbox.clear()
+    cache.set_client(None)
+    manager.rooms.clear()
+    manager.sockets.clear()
+    yield
 
 
 @pytest.fixture()

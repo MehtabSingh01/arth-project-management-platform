@@ -8,7 +8,7 @@ A lightweight, Jira/Trello-inspired project management app: users register, crea
 
 ## Contents
 
-1. [Project overview](#project-overview) · 2. [Architecture overview](#architecture-overview) · 3. [Technology choices](#technology-choices) · 4. [Setup instructions](#local-development-no-docker) · 5. [Docker instructions](#docker-instructions) · 6. [Environment variables](#environment-variables) · 7. [API documentation](#api-documentation) · 8. [Assumptions](#definitions--assumptions) · 9. [Trade-offs](#trade-offs) · [Tests](#tests) · [CI/CD](#cicd)
+1. [Project overview](#project-overview) · 2. [Architecture overview](#architecture-overview) · 3. [Technology choices](#technology-choices) · 4. [Setup instructions](#local-development-no-docker) · 5. [Docker instructions](#docker-instructions) · 6. [Environment variables](#environment-variables) · 7. [API documentation](#api-documentation) · 8. [Assumptions](#definitions--assumptions) · 9. [Trade-offs](#trade-offs) · [Flowcharts](#flowcharts) · [Tests](#tests) · [CI/CD](#cicd)
 
 ---
 
@@ -74,6 +74,18 @@ Prerequisite: Docker Desktop running. From the project root:
 | Open a database shell | `docker compose exec db psql -U arth -d arth_pm` |
 
 Services: `db` (PostgreSQL), `redis`, `mailpit` (mail catcher), `backend` (FastAPI, runs migrations on start), `frontend` (nginx serving the build and proxying `/api`, including WebSockets). Data lives in the named volumes `pgdata` and `uploads`. Change the secret for any shared deployment: copy the root `.env.example` to `.env` and set `SECRET_KEY`.
+
+### Viewing emails (Mailpit)
+
+Mailpit is a local mail catcher: the app sends real SMTP mail to it, and nothing leaves your machine.
+
+1. Open http://localhost:8025 (the Mailpit inbox).
+2. In the app (http://localhost:3000), log in as `alice@example.com` (after seeding, password `Passw0rd1`).
+3. Trigger an email:
+   * **Add bob to a project** (project page → Members) → bob receives "added to project".
+   * **Assign a task to bob** (create or edit a task) → bob receives "task assigned". Assigning to yourself sends nothing.
+   * **Set a due date within 24 hours** on an assigned, not-completed task → a deadline reminder is sent on the next scheduler run (every 15 min; `REMINDER_INTERVAL_SECONDS` to change).
+4. Refresh Mailpit; the message appears within a second or two.
 
 ## Local development (no Docker)
 
@@ -161,6 +173,117 @@ tasks.reminder_sent_at                    — makes deadline reminders idempoten
 * Indexes: `users.email` (unique), `projects.owner_id`, `project_members.project_id/user_id`, `tasks.project_id/status/priority/assignee_id` — only columns used in filters/joins.
 * The owner automatically gets a `project_members` row, so "visible projects = my memberships" is a single rule.
 * Schema is managed exclusively by Alembic (`backend/alembic/versions`); the app never calls `create_all`.
+
+---
+
+## Flowcharts
+
+GitHub renders these diagrams automatically.
+
+### 1. System overview
+
+```mermaid
+flowchart LR
+    U[User browser<br/>React SPA] -->|HTTP /api| N[nginx]
+    U -->|WebSocket /api/ws| N
+    N --> API[FastAPI backend]
+    API --> PBAC{PBAC<br/>authorize}
+    PBAC -->|allowed| SVC[Services]
+    PBAC -->|denied| E403[403 error envelope]
+    SVC --> DB[(PostgreSQL)]
+    SVC --> FS[(Uploads volume)]
+    SVC -->|after commit| R[(Redis cache)]
+    SVC -->|after commit| WS[WebSocket rooms]
+    SVC -->|background thread| M[SMTP / Mailpit]
+    WS --> U
+```
+
+### 2. Login and silent token refresh
+
+```mermaid
+flowchart TD
+    A[POST /auth/login] --> B{Credentials valid?}
+    B -- no --> B1[401 Invalid credentials]
+    B -- yes --> C[Return access token 30 min<br/>+ refresh token 7 days]
+    C --> D[Client calls API with access token]
+    D --> E{Token valid and not revoked?}
+    E -- yes --> F[Request handled]
+    E -- expired --> G[POST /auth/refresh]
+    G --> H{Refresh token unused and valid?}
+    H -- yes --> I[Rotate: revoke old, issue new pair] --> D
+    H -- already used --> J[Revoke whole token family] --> K[Back to login]
+    H -- invalid or expired --> K
+    F --> L[POST /auth/logout]
+    L --> M[Revoke access token jti<br/>+ refresh family]
+```
+
+### 3. Authorization decision (PBAC)
+
+```mermaid
+flowchart TD
+    R[Request: user, action, resource] --> P[Find policy rules for the action in policies.json]
+    P --> Q{Any rule found?}
+    Q -- no --> DENY[Deny by default: 403]
+    Q -- yes --> C{All conditions of a rule true?<br/>e.g. is_project_member, is_project_owner,<br/>is_attachment_uploader}
+    C -- no --> DENY
+    C -- yes --> T{Task being completed?}
+    T -- yes --> V{Assignee set and<br/>title + description filled?}
+    V -- no --> UN[422 Completion rule not met]
+    V -- yes --> OK[Allow]
+    T -- no --> OK
+```
+
+### 4. Task status workflow
+
+```mermaid
+flowchart LR
+    P[Pending] -->|start work| I[In Progress]
+    I -->|needs assignee, title, description| C[Completed]
+    P -->|needs assignee, title, description| C
+    I -->|move back| P
+    C -->|reopen| I
+```
+
+### 5. What happens when a task changes
+
+```mermaid
+flowchart TD
+    A[PATCH /tasks/id] --> B[authorize task.update]
+    B --> C[Save change + activity event<br/>in ONE database transaction]
+    C --> D[Commit]
+    D --> E[Invalidate dashboard cache of every member]
+    D --> F[Publish WebSocket event to the project room]
+    D --> G{Assignee changed?}
+    G -- yes --> H[Send email in background]
+    F --> I[Other users' boards refresh live]
+```
+
+### 6. File attachment upload
+
+```mermaid
+flowchart TD
+    A[POST /tasks/id/attachments] --> B[authorize attachment.upload<br/>project members only]
+    B --> C{Extension allowed?}
+    C -- no --> X1[422]
+    C -- yes --> D[Stream to disk under a random name]
+    D --> E{Within size limit?}
+    E -- no --> X2[Delete partial file, 413]
+    E -- yes --> F[Save metadata + activity event]
+    F --> G[Live update to project members]
+```
+
+### 7. CI/CD pipeline
+
+```mermaid
+flowchart LR
+    PUSH[Push to main / pull request] --> BE[Backend job]
+    PUSH --> FE[Frontend job]
+    BE --> B1[Install deps] --> B2[pytest on SQLite] --> B3[pytest on PostgreSQL + Redis] --> B4[Alembic upgrade + check]
+    FE --> F1[npm ci] --> F2[npm test] --> F3[npm run build]
+    B4 --> D[Docker job]
+    F3 --> D
+    D --> D1[docker compose build] --> OK[Green build]
+```
 
 ---
 

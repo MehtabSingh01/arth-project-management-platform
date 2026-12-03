@@ -6,6 +6,38 @@ A lightweight, Jira/Trello-inspired project management app: users register, crea
 
 **Includes the assignment's bonus items:** configurable PBAC, refresh tokens, activity timeline, audit log, email notifications, Redis caching, background jobs, WebSocket live updates, drag-and-drop Kanban board, integration tests and CI/CD, file attachments and a paginated audit-log view — see [Bonus features](#bonus-features).
 
+## Contents
+
+1. [Project overview](#project-overview) · 2. [Architecture overview](#architecture-overview) · 3. [Technology choices](#technology-choices) · 4. [Setup instructions](#local-development-no-docker) · 5. [Docker instructions](#docker-instructions) · 6. [Environment variables](#environment-variables) · 7. [API documentation](#api-documentation) · 8. [Assumptions](#definitions--assumptions) · 9. [Trade-offs](#trade-offs) · [Tests](#tests) · [CI/CD](#cicd)
+
+---
+
+## Project overview
+
+**What it does:** users register and log in, create projects, add other users as members, and create, assign, search, filter and move tasks through `Pending → In Progress → Completed`. A dashboard summarizes each user's work.
+
+**Core rules**
+* Only members can see a project; only the owner can edit/delete it or manage members.
+* A task can be completed only when it has an assignee and both title and description are filled in.
+* Authorization is **Policy-Based (PBAC)**, never role-based: every decision is `authorize(user, action, resource)` against JSON policies, deny by default.
+
+**Deliverables:** FastAPI REST API, React client, PostgreSQL schema with migrations, Docker Compose, tests, GitHub Actions CI, Postman collection and OpenAPI export.
+
+## Technology choices
+
+| Area | Choice | Why |
+|---|---|---|
+| API | **FastAPI** (Python 3.12) | Type-driven validation, automatic OpenAPI/Swagger, async WebSocket support |
+| ORM / migrations | **SQLAlchemy 2 + Alembic** | Mature, explicit models; versioned, reversible schema changes |
+| Database | **PostgreSQL 16** | Relational integrity for users/projects/tasks; SQLite is used only for fast tests |
+| Validation / config | **Pydantic v2 / pydantic-settings** | One source of truth for request schemas and environment config |
+| Auth | **JWT access tokens + rotating refresh tokens, bcrypt** | Stateless requests, server-side revocation, safe password storage |
+| Authorization | **Custom JSON-policy PBAC engine** | Configurable and testable without running another service |
+| Cache / realtime | **Redis, WebSockets** | Fast dashboard stats; live task updates without polling |
+| Frontend | **React 18 + Vite**, React Router, Axios | Fast dev/build, simple component model |
+| Containers / CI | **Docker Compose, nginx, GitHub Actions** | One-command run; automated tests and image builds |
+| Testing | **pytest, vitest, Playwright (manual e2e)** | Unit, API and integration coverage on both stacks |
+
 ---
 
 ## Quick start (Docker)
@@ -26,6 +58,22 @@ Migrations run automatically when the backend container starts. Optional demo da
 docker compose exec backend python -m app.seed
 # logins: alice@example.com / bob@example.com / carol@example.com — password: Passw0rd1
 ```
+
+## Docker instructions
+
+Prerequisite: Docker Desktop running. From the project root:
+
+| Task | Command |
+|---|---|
+| Build and start everything | `docker compose up --build` |
+| Start in the background | `docker compose up -d --build` |
+| Load demo users and data | `docker compose exec backend python -m app.seed` |
+| View logs | `docker compose logs -f backend` |
+| Stop (keep data) | `docker compose down` |
+| Stop and **delete** database + uploads | `docker compose down -v` |
+| Open a database shell | `docker compose exec db psql -U arth -d arth_pm` |
+
+Services: `db` (PostgreSQL), `redis`, `mailpit` (mail catcher), `backend` (FastAPI, runs migrations on start), `frontend` (nginx serving the build and proxying `/api`, including WebSockets). Data lives in the named volumes `pgdata` and `uploads`. Change the secret for any shared deployment: copy the root `.env.example` to `.env` and set `SECRET_KEY`.
 
 ## Local development (no Docker)
 
@@ -54,7 +102,7 @@ python -m pytest -q -m api                # 91 API tests   - endpoints through t
 python -m pytest -q -m integration        # integration    - full workflow, token lifecycle, real Alembic migrations, real Redis
 TEST_DATABASE_URL=postgresql+psycopg2://user:pw@localhost/arth_test python -m pytest -q   # same suite on PostgreSQL
 REDIS_TEST_URL=redis://localhost:6379/15 python -m pytest -q -m integration              # adds the real-Redis test
-cd ../frontend && npm test                # 9 frontend unit tests (validators, board logic, WebSocket URL/backoff)
+cd ../frontend && npm test                # 11 frontend unit tests (validators, board logic, WebSocket URL/backoff)
 ```
 
 * **Unit** (`test_unit.py`): hashing, JWT tampering, refresh-token hashing, every policy predicate, the full PBAC allow/deny matrix, schema validation, email/cache/background fallbacks.
@@ -179,6 +227,7 @@ Every response uses one envelope: `{ "success": true, "message": "...", "data": 
 | POST | `/api/auth/register` · `/login` · `/logout` | Register, log in (returns access + refresh token), log out (revokes both) |
 | POST | `/api/auth/refresh` | Exchange a refresh token for a new pair (rotation + reuse detection) |
 | GET | `/api/auth/me` | Current user |
+| GET | `/api/auth/audit` | My audit log: `page`, `limit`, `action` (paginated) |
 | GET/POST | `/api/projects` | List my projects / create (creator becomes owner + member) |
 | GET/PUT/DELETE | `/api/projects/{id}` | View / update / delete |
 | GET/POST | `/api/projects/{id}/members` | List / add (by `user_id` or `email`) |
@@ -186,6 +235,9 @@ Every response uses one envelope: `{ "success": true, "message": "...", "data": 
 | GET/POST | `/api/projects/{id}/tasks` | List (filterable) / create task |
 | GET | `/api/projects/{id}/activity` | Project activity timeline (members only, paginated) |
 | WS | `/api/ws?token=<access_token>` | Live events for the caller's projects (see Bonus features) |
+| GET/POST | `/api/tasks/{id}/attachments` | List / upload a file (multipart `file`) |
+| GET | `/api/attachments/{id}/download` | Download an attachment |
+| DELETE | `/api/attachments/{id}` | Delete an attachment (uploader or project owner) |
 | GET | `/api/tasks` | Search all my tasks: `search`, `status`, `priority`, `project_id`, `assigned_to_me`, `page`, `limit` |
 | GET/PUT/PATCH/DELETE | `/api/tasks/{id}` | View / replace / partial update / delete |
 | GET | `/api/dashboard/stats` | Dashboard statistics |
@@ -213,6 +265,7 @@ Backend (`backend/.env.example`):
 | `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | SMTP delivery | localhost:1025 |
 | `APP_URL` | base URL used in email links | `http://localhost:3000` |
 | `ENABLE_SCHEDULER`, `REMINDER_INTERVAL_SECONDS`, `REMINDER_WINDOW_HOURS` | deadline-reminder job | `true`, `900`, `24` |
+| `UPLOAD_DIR`, `MAX_UPLOAD_MB`, `ALLOWED_UPLOAD_EXTENSIONS` | attachment storage, size limit, extension allowlist | `uploads`, `5`, common docs/images |
 | `ENVIRONMENT` | `development` / `production` | `development` |
 | `CORS_ALLOWED_ORIGINS` | comma-separated | localhost:5173,3000 |
 | `LOG_LEVEL`, `BCRYPT_ROUNDS`, `POLICY_FILE` | logging, hash cost, custom policy file | `INFO`, `12`, built-in |
@@ -242,6 +295,10 @@ Frontend (`frontend/.env.example`): `VITE_API_BASE_URL` (default `/api`; public 
 * **Plain CSS** instead of Tailwind to keep the build lean; drag-and-drop uses the native HTML5 API (no library), which is why cards also have a dropdown for touch devices.
 * **WebSocket token in the query string:** browsers cannot send headers on a WebSocket. The token is short-lived and the app does not log it, but proxies may log URLs; a one-time ticket endpoint is the hardening step. Tokens are validated at connect time only.
 * **Not implemented:** virus scanning / object storage for attachments (local disk volume only), a persistent record of policy denials, and e-mail digests/unsubscribe.
+
+## CI/CD
+
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: backend tests on SQLite and PostgreSQL (with Redis), migration check, frontend tests and build, then a Docker image build. It does not deploy.
 
 ## Git history
 

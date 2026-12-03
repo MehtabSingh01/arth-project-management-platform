@@ -2,6 +2,7 @@ import { Link, Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
 import AppLayout from "./layouts/AppLayout";
 import { LoginPage, RegisterPage } from "./pages/AuthPages";
+import AuditLogPage from "./pages/AuditLogPage";
 import DashboardPage from "./pages/DashboardPage";
 import MyTasksPage from "./pages/MyTasksPage";
 import ProjectDetailPage from "./pages/ProjectDetailPage";
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="projects/:id" element={<ProjectDetailPage />} />
         <Route path="tasks/:id" element={<TaskDetailPage />} />
         <Route path="my-tasks" element={<MyTasksPage />} />
+        <Route path="audit" element={<AuditLogPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

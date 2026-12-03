@@ -3,12 +3,12 @@ import logging
 from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session, joinedload
 
-from app.core import cache
+from app.core import cache, storage
 from app.core.realtime import manager
 from app.authorization.policy_engine import authorize, is_allowed
 from app.authorization.scopes import visible_project_ids
 from app.core.exceptions import ConflictError, NotFoundError
-from app.models import Project, ProjectMember, Task, TaskStatus, User
+from app.models import Attachment, Project, ProjectMember, Task, TaskStatus, User
 from app.schemas.project import (
     AddMember, MemberOut, ProjectCreate, ProjectOut, ProjectPermissions, ProjectUpdate,
 )
@@ -128,8 +128,12 @@ def delete_project(db: Session, user: User, project_id: int) -> None:
     authorize(user, "project.delete", project)
     member_ids = {m.user_id for m in project.members}
     name = project.name
+    stored_files = list(db.scalars(
+        select(Attachment.stored_name).join(Task, Attachment.task_id == Task.id).where(Task.project_id == project_id)
+    ))
     db.delete(project)  # cascades to members, tasks and the project's activity events
     db.commit()
+    storage.delete_files(stored_files)
     cache.invalidate_dashboards(member_ids)
     manager.publish(project_id, {
         "type": "event", "project_id": project_id, "action": "project.deleted", "entity_type": "project",

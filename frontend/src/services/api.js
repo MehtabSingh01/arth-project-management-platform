@@ -93,6 +93,7 @@ export const authApi = {
   login: (b) => unwrap(http.post("/auth/login", b)),
   logout: (refresh_token) => unwrap(http.post("/auth/logout", { refresh_token })),
   me: () => unwrap(http.get("/auth/me")),
+  audit: (params) => unwrap(http.get("/auth/audit", { params })),
 };
 
 export const projectApi = {
@@ -113,6 +114,33 @@ export const taskApi = {
   get: (id) => unwrap(http.get(`/tasks/${id}`)),
   patch: (id, b) => unwrap(http.patch(`/tasks/${id}`, b)),
   remove: (id) => unwrap(http.delete(`/tasks/${id}`)),
+};
+
+export const attachmentApi = {
+  list: (taskId) => unwrap(http.get(`/tasks/${taskId}/attachments`)),
+  upload: (taskId, file, onProgress) => {
+    const form = new FormData();
+    form.append("file", file);
+    return unwrap(
+      http.post(`/tasks/${taskId}/attachments`, form, {
+        timeout: 120000,
+        onUploadProgress: (e) => e.total && onProgress?.(Math.round((e.loaded / e.total) * 100)),
+      })
+    );
+  },
+  remove: (id) => unwrap(http.delete(`/attachments/${id}`)),
+  // Downloads need the Authorization header, so fetch as a blob instead of using a plain <a href>.
+  async download(att) {
+    const r = await http.get(`/attachments/${att.id}/download`, { responseType: "blob" });
+    const url = URL.createObjectURL(r.data);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = att.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 };
 
 export const dashboardApi = { stats: () => unwrap(http.get("/dashboard/stats")) };

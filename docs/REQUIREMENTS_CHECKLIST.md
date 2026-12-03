@@ -89,9 +89,9 @@ Status: **Pending** · **In Progress** · **Completed**
 | Drag-and-drop status updates | Completed | `frontend/src/components/KanbanBoard.jsx` |
 | Refresh tokens (rotation, reuse detection, revocation) | Completed | `services/auth_service.py`, `POST /api/auth/refresh` |
 | Activity timeline | Completed | `GET /api/projects/{id}/activity`, `services/activity_service.py` |
-| Audit logging | Completed | `activity_events` (account + project events) |
+| Audit logging (with paging) | Completed | `activity_events`; `GET /api/auth/audit` (paginated, filterable), My Activity page |
 | Email notifications | Completed | `services/notification_service.py` (added to project, task assigned, deadline approaching) |
 | Background jobs | Completed | `core/background.py`, `core/scheduler.py` |
 | Redis caching | Completed | `core/cache.py` (dashboard stats, invalidation, fallback) |
 | WebSockets for live task updates | Completed | `routers/ws.py`, `core/realtime.py` |
-| File attachments | **Not done** | the only bonus item not implemented |
+| File attachments | Completed | `routers/attachments.py`, `services/attachment_service.py`, `core/storage.py`, PBAC `attachment.*`, uploads volume |

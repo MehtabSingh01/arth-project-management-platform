@@ -48,7 +48,7 @@ def after_commit(project: Project, *events: ActivityEvent, extra_user_ids=()) ->
         manager.publish(project.id, payload(ev))
 
 
-def timeline(db: Session, project_id: int, page: int, limit: int) -> dict:
+def _page(db: Session, base, page: int, limit: int) -> dict:
     errors = []
     if page < 1:
         errors.append({"field": "page", "message": "page must be a positive integer"})
@@ -56,7 +56,6 @@ def timeline(db: Session, project_id: int, page: int, limit: int) -> dict:
         errors.append({"field": "limit", "message": "limit must be between 1 and 100"})
     if errors:
         raise BusinessValidationError("Validation failed", errors)
-    base = select(ActivityEvent).where(ActivityEvent.project_id == project_id)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.scalars(
         base.options(joinedload(ActivityEvent.actor))
@@ -68,3 +67,15 @@ def timeline(db: Session, project_id: int, page: int, limit: int) -> dict:
         "page": page, "limit": limit, "total": total,
         "total_pages": math.ceil(total / limit) if total else 0,
     }
+
+
+def timeline(db: Session, project_id: int, page: int, limit: int) -> dict:
+    return _page(db, select(ActivityEvent).where(ActivityEvent.project_id == project_id), page, limit)
+
+
+def audit_log(db: Session, user: User, page: int, limit: int, action: str | None = None) -> dict:
+    """The caller's own audit trail: everything *they* did (logins, project and task changes)."""
+    base = select(ActivityEvent).where(ActivityEvent.actor_id == user.id)
+    if action:
+        base = base.where(ActivityEvent.action == action)
+    return _page(db, base, page, limit)

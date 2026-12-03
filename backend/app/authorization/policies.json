@@ -4,46 +4,117 @@
   "policies": {
     "project.view": {
       "description": "A user can only view projects of which they are a member.",
-      "rules": [{ "all": [{ "is_project_member": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_member": true
+            }
+          ]
+        }
+      ],
       "deny_message": "You are not a member of this project"
     },
     "project.update": {
       "description": "Only the project owner may update project details.",
-      "rules": [{ "all": [{ "is_project_owner": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_owner": true
+            }
+          ]
+        }
+      ],
       "deny_message": "Only the project owner can update this project"
     },
     "project.delete": {
       "description": "Only the project owner may delete a project.",
-      "rules": [{ "all": [{ "is_project_owner": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_owner": true
+            }
+          ]
+        }
+      ],
       "deny_message": "Only the project owner can delete this project"
     },
     "project.manage_members": {
       "description": "Only the project owner may add or remove members (design decision).",
-      "rules": [{ "all": [{ "is_project_owner": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_owner": true
+            }
+          ]
+        }
+      ],
       "deny_message": "Only the project owner can manage project members"
     },
     "task.create": {
       "description": "Only project members may create tasks.",
-      "rules": [{ "all": [{ "is_project_member": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_member": true
+            }
+          ]
+        }
+      ],
       "deny_message": "Only project members can create tasks"
     },
     "task.view": {
       "description": "Tasks are visible to members of the task's project.",
-      "rules": [{ "all": [{ "is_project_member": true }] }],
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_member": true
+            }
+          ]
+        }
+      ],
       "deny_message": "You are not a member of this task's project"
     },
     "task.update": {
       "description": "A task may be updated by its creator OR its current assignee.",
       "rules": [
-        { "all": [{ "is_task_creator": true }] },
-        { "all": [{ "is_task_assignee": true }] }
+        {
+          "all": [
+            {
+              "is_task_creator": true
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "is_task_assignee": true
+            }
+          ]
+        }
       ],
       "deny_message": "Only the task creator or assignee can update this task"
     },
     "task.delete": {
       "description": "A task may only be deleted if its status is Todo AND the user is the project owner.",
       "rules": [
-        { "all": [{ "task_status_in": ["Todo"] }, { "is_project_owner": true }] }
+        {
+          "all": [
+            {
+              "task_status_in": [
+                "Todo"
+              ]
+            },
+            {
+              "is_project_owner": true
+            }
+          ]
+        }
       ],
       "deny_message": "A task can only be deleted by the project owner while its status is Todo"
     },
@@ -52,13 +123,66 @@
       "rules": [
         {
           "all": [
-            { "task_has_assignee": true },
-            { "task_required_fields_filled": ["title", "description"] }
+            {
+              "task_has_assignee": true
+            },
+            {
+              "task_required_fields_filled": [
+                "title",
+                "description"
+              ]
+            }
           ]
         }
       ],
       "deny_status": 422,
       "deny_message": "A task can only be completed when it has an assignee and all required fields (title, description) are filled in"
+    },
+    "attachment.view": {
+      "description": "Attachments are visible to members of the task's project.",
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_member": true
+            }
+          ]
+        }
+      ],
+      "deny_message": "You are not a member of this project"
+    },
+    "attachment.upload": {
+      "description": "Any project member may attach files to a task.",
+      "rules": [
+        {
+          "all": [
+            {
+              "is_project_member": true
+            }
+          ]
+        }
+      ],
+      "deny_message": "Only project members can attach files"
+    },
+    "attachment.delete": {
+      "description": "An attachment may be deleted by whoever uploaded it or by the project owner.",
+      "rules": [
+        {
+          "all": [
+            {
+              "is_attachment_uploader": true
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "is_project_owner": true
+            }
+          ]
+        }
+      ],
+      "deny_message": "Only the uploader or the project owner can delete this attachment"
     }
   }
 }

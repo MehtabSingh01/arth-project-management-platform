@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
-from app.authorization import project_policies, task_policies
+from app.authorization import attachment_policies, project_policies, task_policies
 from app.authorization.authorization_errors import PolicyConfigError, PolicyDenied
 from app.core.config import settings
 from app.models import User
@@ -26,6 +26,7 @@ logger = logging.getLogger("app.authz")
 CONDITIONS: dict[str, Callable[..., bool]] = {
     "is_project_owner": project_policies.is_project_owner,
     "is_project_member": project_policies.is_project_member,
+    "is_attachment_uploader": attachment_policies.is_attachment_uploader,
     "is_task_creator": task_policies.is_task_creator,
     "is_task_assignee": task_policies.is_task_assignee,
     "task_status_in": task_policies.task_status_in,

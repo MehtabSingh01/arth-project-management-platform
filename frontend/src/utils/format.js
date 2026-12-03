@@ -44,3 +44,22 @@ export function timeAgo(iso, now = new Date()) {
   }
   return "just now";
 }
+
+export function formatBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // mirrors the backend default; the server is the authority
+export const ALLOWED_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "json", "docx", "xlsx", "pptx", "zip"];
+
+/** Client-side pre-check so users get instant feedback; returns an error string or "". */
+export function checkUpload(file) {
+  if (!file) return "Choose a file first";
+  if (file.size === 0) return "That file is empty";
+  if (file.size > MAX_UPLOAD_BYTES) return `File is too large (max ${formatBytes(MAX_UPLOAD_BYTES)})`;
+  const ext = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+  if (!ALLOWED_EXTENSIONS.includes(ext)) return `.${ext || "?"} files are not allowed`;
+  return "";
+}

@@ -6,7 +6,7 @@ from app.models import User
 from app.routers.deps import get_current_user, get_token
 from app.schemas.common import ApiResponse, ok
 from app.schemas.user import LogoutRequest, RefreshRequest, TokenOut, UserLogin, UserOut, UserRegister
-from app.services import auth_service
+from app.services import activity_service, auth_service
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -37,6 +37,15 @@ def logout(
 ):
     auth_service.logout(db, token, user, data.refresh_token if data else None)
     return ok(None, "Logged out")
+
+
+@router.get("/audit", response_model=ApiResponse[dict])
+def my_audit_log(
+    page: int = 1, limit: int = 20, action: str | None = None,
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    """Your own audit trail (paginated, newest first); optionally filter by `action`, e.g. user.login."""
+    return ok(activity_service.audit_log(db, user, page, limit, action))
 
 
 @router.get("/me", response_model=ApiResponse[UserOut])

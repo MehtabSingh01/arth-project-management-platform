@@ -4,7 +4,7 @@ A lightweight, Jira/Trello-inspired project management app: users register, crea
 
 **Stack:** FastAPI · SQLAlchemy 2 · Alembic · PostgreSQL · Redis · WebSockets · React 18 (Vite) · Docker Compose · GitHub Actions
 
-**Includes the assignment's bonus items:** configurable PBAC, refresh tokens, activity timeline, audit log, email notifications, Redis caching, background jobs, WebSocket live updates, drag-and-drop Kanban board, integration tests and CI/CD (file attachments is the one item not built) — see [Bonus features](#bonus-features).
+**Includes the assignment's bonus items:** configurable PBAC, refresh tokens, activity timeline, audit log, email notifications, Redis caching, background jobs, WebSocket live updates, drag-and-drop Kanban board, integration tests and CI/CD, file attachments and a paginated audit-log view — see [Bonus features](#bonus-features).
 
 ---
 
@@ -48,7 +48,7 @@ npm run dev                     # http://localhost:5173
 
 ```bash
 cd backend
-python -m pytest -q                       # 131 tests (+1 real-Redis test, see below), SQLite in-memory
+python -m pytest -q                       # 151 tests (+1 real-Redis test, see below), SQLite in-memory
 python -m pytest -q -m unit               # 37 unit tests  - pure logic, no DB/HTTP
 python -m pytest -q -m api                # 91 API tests   - endpoints through the FastAPI test client (incl. WebSockets)
 python -m pytest -q -m integration        # integration    - full workflow, token lifecycle, real Alembic migrations, real Redis
@@ -147,7 +147,7 @@ Notes:
 
 ## Bonus features
 
-Nearly every optional item from the assignment is implemented (file attachments is the exception). Mandatory authorization is untouched: all new endpoints reuse the same `authorize()` policies.
+Every optional item from the assignment is implemented. Mandatory authorization is untouched: all new endpoints reuse the same `authorize()` policies.
 
 | Bonus | How it works |
 |---|---|
@@ -155,6 +155,8 @@ Nearly every optional item from the assignment is implemented (file attachments 
 | **Refresh tokens** | Login returns a short-lived access token (30 min) and an opaque refresh token (7 days). Only the SHA-256 hash is stored. `POST /api/auth/refresh` **rotates** it: the old token is revoked and a new one issued in the same *family*. Presenting an already-used token signals theft, so the **whole family is revoked** and the user must log in again. Logout revokes the access token (jti denylist) and the refresh family. The SPA refreshes silently on a `401` (one shared in-flight request) and retries the call. |
 | **Activity timeline** | `GET /api/projects/{id}/activity` (members only, newest first, paginated), shown beside the task list. Recorded: project created/updated, member added/removed, task created/assigned/unassigned/status changed/updated/deleted. Events are written in the **same transaction** as the change. No-op saves create no events. |
 | **Audit logging** | The same append-only `activity_events` table also records account events (`user.registered`, `user.login`, `user.logout`) with the actor and a timestamp. Policy *denials* are written to the application log, not the table. |
+| **File attachments** | `POST/GET /api/tasks/{id}/attachments`, `GET /api/attachments/{id}/download`, `DELETE /api/attachments/{id}`. Project members can view and upload; only the uploader or project owner can delete (PBAC `attachment.*`). Files are stored under a random name (the original is kept only as display metadata and sanitized), checked against an extension allowlist, size-capped while streaming (413 if too big), and removed from disk when the attachment, task or project is deleted. Config: `UPLOAD_DIR`, `MAX_UPLOAD_MB` (default 5), `ALLOWED_UPLOAD_EXTENSIONS`. Docker compose keeps them in the `uploads` volume. Downloads are served as attachments, never rendered inline. |
+| **Audit log paging** | `GET /api/auth/audit?page=&limit=&action=` returns the caller's own audit events, newest first, paginated and filterable; shown on the **My Activity** page. |
 | **Email notifications** | Sent when you are **added to a project**, when a task is **assigned to you** (create or reassign; never for self-assignment) and when a task's **deadline is approaching** (due within 24 h, not completed, assigned). Delivery is by SMTP; docker compose runs **Mailpit**, so open http://localhost:8025 to read them. `EMAIL_BACKEND=console` just logs them. |
 | **Background jobs** | Emails are sent off the request path on a small thread pool, so a slow or failing mail server never delays or fails an API call. A scheduler (asyncio task started at app startup) scans for approaching deadlines every 15 min. Each task is **claimed with an atomic `UPDATE … WHERE reminder_sent_at IS NULL`**, so reminders are never duplicated, even with overlapping runs or several instances; changing a due date re-arms the reminder. |
 | **Redis caching** | Dashboard statistics are cached per user (`dashboard:stats:{user_id}`, 60 s TTL). Any change in a project invalidates the cache of **every member** (including a just-removed one). If `REDIS_URL` is empty or Redis is down the app transparently falls back to the database. |
@@ -239,7 +241,7 @@ Frontend (`frontend/.env.example`): `VITE_API_BASE_URL` (default `/api`; public 
 * **Integer IDs** over UUIDs: simpler and index-friendly; they are enumerable, which is why every access is policy-checked.
 * **Plain CSS** instead of Tailwind to keep the build lean; drag-and-drop uses the native HTML5 API (no library), which is why cards also have a dropdown for touch devices.
 * **WebSocket token in the query string:** browsers cannot send headers on a WebSocket. The token is short-lived and the app does not log it, but proxies may log URLs; a one-time ticket endpoint is the hardening step. Tokens are validated at connect time only.
-* **Not implemented:** file attachments (the one bonus item not built), a persistent record of policy denials, and e-mail digests/unsubscribe.
+* **Not implemented:** virus scanning / object storage for attachments (local disk volume only), a persistent record of policy denials, and e-mail digests/unsubscribe.
 
 ## Git history
 

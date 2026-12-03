@@ -10,6 +10,11 @@ os.environ["EMAIL_BACKEND"] = "memory"
 os.environ["BACKGROUND_SYNC"] = "true"  # run jobs inline so tests are deterministic
 os.environ["ENABLE_SCHEDULER"] = "false"
 os.environ["REDIS_URL"] = ""
+import tempfile  # noqa: E402
+
+_UPLOAD_TMP = tempfile.mkdtemp(prefix="arth-uploads-")
+os.environ["UPLOAD_DIR"] = _UPLOAD_TMP
+os.environ["MAX_UPLOAD_MB"] = "1"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

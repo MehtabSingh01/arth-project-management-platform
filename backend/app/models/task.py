@@ -39,3 +39,4 @@ class Task(TimestampMixin, Base):
     project = relationship("Project", back_populates="tasks")
     creator = relationship("User", foreign_keys=[created_by])
     assignee = relationship("User", foreign_keys=[assignee_id])
+    attachments = relationship("Attachment", back_populates="task", cascade="all, delete-orphan", passive_deletes=True)

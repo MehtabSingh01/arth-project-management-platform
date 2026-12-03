@@ -11,7 +11,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.realtime import manager
 from app.core.scheduler import reminder_loop
-from app.routers import auth, dashboard, projects, tasks, ws
+from app.routers import attachments, auth, dashboard, projects, tasks, ws
 
 setup_logging()
 logger = logging.getLogger("app")
@@ -63,5 +63,6 @@ def health():
 app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(tasks.router)
+app.include_router(attachments.router)
 app.include_router(dashboard.router)
 app.include_router(ws.router)

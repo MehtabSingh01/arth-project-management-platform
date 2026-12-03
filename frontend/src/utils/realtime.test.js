@@ -49,3 +49,20 @@ describe("board helpers", () => {
     expect(moveTask(tasks, 99, "Completed")).toBe(tasks);
   });
 });
+
+import { checkUpload, formatBytes } from "./format";
+
+describe("upload helpers", () => {
+  it("formats sizes", () => {
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(2048)).toBe("2.0 KB");
+    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+  });
+  it("pre-checks size, emptiness and extension", () => {
+    expect(checkUpload({ name: "a.pdf", size: 10 })).toBe("");
+    expect(checkUpload({ name: "a.exe", size: 10 })).toMatch(/not allowed/);
+    expect(checkUpload({ name: "a.pdf", size: 6 * 1024 * 1024 })).toMatch(/too large/);
+    expect(checkUpload({ name: "a.pdf", size: 0 })).toMatch(/empty/);
+    expect(checkUpload(null)).toMatch(/Choose/);
+  });
+});

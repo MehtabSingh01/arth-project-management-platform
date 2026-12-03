@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.authorization.policy_engine import TaskView, authorize, is_allowed
 from app.authorization.scopes import visible_project_ids
+from app.core import storage
 from app.core.exceptions import BusinessValidationError, NotFoundError
 from app.models import Project, Task, TaskPriority, TaskStatus, User
 from app.schemas.task import TaskCreate, TaskOut, TaskPatch, TaskPermissions, TaskReplace
@@ -165,12 +166,14 @@ def delete_task(db: Session, user: User, task_id: int) -> None:
     task = get_or_404(db, task_id)
     authorize(user, "task.delete", task)
     project, title = task.project, task.title
+    stored_files = [a.stored_name for a in task.attachments]
     ev = activity_service.record(
         db, user, "task.deleted", "task", task.id, f"{user.name} deleted the task \"{title}\"",
         project_id=project.id, details={"title": title},
     )
     db.delete(task)
     db.commit()
+    storage.delete_files(stored_files)  # remove the bytes too
     activity_service.after_commit(project, ev)
     logger.info("Task deleted id=%s by=%s", task_id, user.id)
 

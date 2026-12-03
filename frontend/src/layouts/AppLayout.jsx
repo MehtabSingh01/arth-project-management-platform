@@ -41,6 +41,7 @@ export default function AppLayout() {
             <NavLink to="/" end className={link}>Dashboard</NavLink>
             <NavLink to="/projects" className={link}>Projects</NavLink>
             <NavLink to="/my-tasks" className={link}>My Tasks</NavLink>
+            <NavLink to="/audit" className={link}>My Activity</NavLink>
           </nav>
         </aside>
         <main className="content">

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import AttachmentsPanel from "../components/AttachmentsPanel";
 import { TaskForm } from "../components/Forms";
 import { useAuth } from "../context/AuthContext";
 import { Alert, ErrorState, Modal, PriorityBadge, Spinner, StatusBadge } from "../components/ui";
-import { useRealtime } from "../context/RealtimeContext";
+import { useRealtime, useRealtimeTick } from "../context/RealtimeContext";
 import { useToast } from "../context/ToastContext";
 import { useAsync } from "../hooks/useAsync";
 import { parseError, projectApi, taskApi } from "../services/api";
@@ -16,6 +17,7 @@ export default function TaskDetailPage() {
   const { data: task, loading, error, reload } = useAsync(() => taskApi.get(id), [id]);
   const [members, setMembers] = useState(null);
   const { user } = useAuth();
+  const attachTick = useRealtimeTick((e) => e.entity_type === "task" && String(e.entity_id) === String(id));
   const [editing, setEditing] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -109,6 +111,8 @@ export default function TaskDetailPage() {
         )}
         <Alert>{statusError}</Alert>
       </div>
+
+      <AttachmentsPanel taskId={task.id} refreshKey={attachTick} />
 
       {editing && members && (
         <Modal title="Edit task" onClose={() => setEditing(false)}>

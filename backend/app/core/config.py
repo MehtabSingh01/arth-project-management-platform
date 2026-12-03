@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     REDIS_URL: str = ""
     DASHBOARD_CACHE_TTL_SECONDS: int = 60
 
+    # file attachments
+    UPLOAD_DIR: str = "./uploads"
+    MAX_UPLOAD_MB: int = 5
+    # Deliberately excludes html/svg/js: files are served back from our own origin.
+    ALLOWED_UPLOAD_EXTENSIONS: str = "pdf,png,jpg,jpeg,gif,webp,txt,md,csv,json,docx,xlsx,pptx,zip"
+
     # background jobs
     BACKGROUND_SYNC: bool = False          # run jobs inline (tests)
     ENABLE_SCHEDULER: bool = True          # deadline-reminder loop
